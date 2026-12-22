@@ -133,6 +133,17 @@ describes total space as `O(n + k)`.
 Because the indexed stores scale with `k`, very sparse key domains with an
 extreme maximum value can require substantial memory.
 
+## Frequency counter width
+
+Both functions select the counter type once per sort, before allocating the
+two stores. A key can occur at most `n` times. Inputs of up to 4,294,967,295
+elements therefore use `std::uint32_t` counters. Larger inputs use
+`std::size_t` (64 bits on typical 64-bit systems). The input key type and
+the number of passes stay the same.
+
+On a 64-bit system this halves the storage for the frequency array when
+32-bit counters suffice. The value array and output storage are unchanged.
+
 ## C++ Zero-Handling Note
 
 `value_store` is zero-initialised, so `value_store[0]` alone cannot distinguish

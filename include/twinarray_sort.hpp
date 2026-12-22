@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -62,7 +63,7 @@ void validate_singleton(const T value)
  * every key can be represented as std::size_t and that the indexed auxiliary
  * stores can represent the required domain before allocation is attempted.
  */
-template <TwinArrayInteger T>
+template <typename Count, TwinArrayInteger T>
 [[nodiscard]] std::size_t
 checked_domain_size(const std::vector<T>& arr)
 {
@@ -105,7 +106,7 @@ checked_domain_size(const std::vector<T>& arr)
     const std::size_t k_plus_1 = k + 1;
 
     const std::vector<T> value_probe;
-    const std::vector<std::size_t> count_probe;
+    const std::vector<Count> count_probe;
 
     if (k_plus_1 > value_probe.max_size() ||
         k_plus_1 > count_probe.max_size()) {
@@ -114,6 +115,66 @@ checked_domain_size(const std::vector<T>& arr)
     }
 
     return k_plus_1;
+}
+
+// A key can occur at most n times, regardless of its magnitude.
+[[nodiscard]] constexpr bool use_32_bit_counts(std::size_t n) noexcept
+{
+    return n <= std::numeric_limits<std::uint32_t>::max();
+}
+
+template <typename Count, TwinArrayInteger T>
+void sort_with_counts(const std::vector<T>& arr, std::vector<T>& sorted_arr)
+{
+    const std::size_t k_plus_1 = checked_domain_size<Count>(arr);
+
+    std::vector<T> value_store(k_plus_1, T{0});
+    std::vector<Count> count_store(k_plus_1, 0);
+
+    bool has_duplicates = false;
+
+    for (const T num : arr) {
+        const std::size_t idx = static_cast<std::size_t>(num);
+        value_store[idx] = num;
+
+        if (++count_store[idx] > 1) {
+            has_duplicates = true;
+        }
+    }
+
+    // The input and output may alias. All input reads are complete.
+    sorted_arr.resize(arr.size());
+    auto out = sorted_arr.begin();
+
+    if (!has_duplicates) {
+        if (count_store[0] == 1) {
+            *out++ = T{0};
+        }
+
+        for (const T value : value_store) {
+            if (value != T{0}) {
+                *out++ = value;
+            }
+        }
+    } else {
+        for (std::size_t i = 0; i < k_plus_1; ++i) {
+            const std::size_t count = count_store[i];
+
+            if (count > 0) {
+                out = std::fill_n(out, count, value_store[i]);
+            }
+        }
+    }
+}
+
+template <TwinArrayInteger T>
+void sort_into(const std::vector<T>& arr, std::vector<T>& sorted_arr)
+{
+    if (use_32_bit_counts(arr.size())) {
+        sort_with_counts<std::uint32_t>(arr, sorted_arr);
+    } else {
+        sort_with_counts<std::size_t>(arr, sorted_arr);
+    }
 }
 
 } // namespace detail
@@ -149,45 +210,8 @@ twinarray_sort_copy(const std::vector<T>& arr)
         return std::vector<T>{arr.front()};
     }
 
-    const std::size_t k_plus_1 = detail::checked_domain_size(arr);
-
-    std::vector<T> value_store(k_plus_1, T{0});
-    std::vector<std::size_t> count_store(k_plus_1, 0);
-
-    bool has_duplicates = false;
-
-    for (const T num : arr) {
-        const std::size_t idx = static_cast<std::size_t>(num);
-        value_store[idx] = num;
-
-        if (++count_store[idx] > 1) {
-            has_duplicates = true;
-        }
-    }
-
-    std::vector<T> sorted_arr(arr.size());
-    auto out = sorted_arr.begin();
-
-    if (!has_duplicates) {
-        if (count_store[0] == 1) {
-            *out++ = T{0};
-        }
-
-        for (const T value : value_store) {
-            if (value != T{0}) {
-                *out++ = value;
-            }
-        }
-    } else {
-        for (std::size_t i = 0; i < k_plus_1; ++i) {
-            const std::size_t count = count_store[i];
-
-            if (count > 0) {
-                out = std::fill_n(out, count, value_store[i]);
-            }
-        }
-    }
-
+    std::vector<T> sorted_arr;
+    detail::sort_into(arr, sorted_arr);
     return sorted_arr;
 }
 
@@ -218,43 +242,7 @@ void twinarray_sort(std::vector<T>& arr)
         return;
     }
 
-    const std::size_t k_plus_1 = detail::checked_domain_size(arr);
-
-    std::vector<T> value_store(k_plus_1, T{0});
-    std::vector<std::size_t> count_store(k_plus_1, 0);
-
-    bool has_duplicates = false;
-
-    for (const T num : arr) {
-        const std::size_t idx = static_cast<std::size_t>(num);
-        value_store[idx] = num;
-
-        if (++count_store[idx] > 1) {
-            has_duplicates = true;
-        }
-    }
-
-    auto out = arr.begin();
-
-    if (!has_duplicates) {
-        if (count_store[0] == 1) {
-            *out++ = T{0};
-        }
-
-        for (const T value : value_store) {
-            if (value != T{0}) {
-                *out++ = value;
-            }
-        }
-    } else {
-        for (std::size_t i = 0; i < k_plus_1; ++i) {
-            const std::size_t count = count_store[i];
-
-            if (count > 0) {
-                out = std::fill_n(out, count, value_store[i]);
-            }
-        }
-    }
+    detail::sort_into(arr, arr);
 }
 
 } // namespace twinarray

@@ -95,6 +95,26 @@ void verify_throws_both_apis(
     ctx.check(direct_ok, label + " (direct-output API exception)", line);
 }
 
+void run_counter_width_tests(TestContext& ctx)
+{
+    constexpr std::size_t limit = std::numeric_limits<std::uint32_t>::max();
+    static_assert(twinarray::detail::use_32_bit_counts(limit));
+    if constexpr (std::numeric_limits<std::size_t>::max() > limit) {
+        ctx.check(!twinarray::detail::use_32_bit_counts(limit + 1),
+                  "wide counters above UINT32_MAX", __LINE__);
+    }
+
+    // Exercise the wide path without allocating billions of input elements.
+    const std::vector<int> input{4, 0, 4, 2, 0};
+    const std::vector<int> expected{0, 0, 2, 4, 4};
+    std::vector<int> output;
+    twinarray::detail::sort_with_counts<std::size_t>(input, output);
+    ctx.check(output == expected, "wide counters, copy", __LINE__);
+    auto values = input;
+    twinarray::detail::sort_with_counts<std::size_t>(values, values);
+    ctx.check(values == expected, "wide counters, overwrite", __LINE__);
+}
+
 void run_deterministic_tests(TestContext& ctx)
 {
     verify_both_apis<int>(ctx, {}, "empty vector", __LINE__);
@@ -150,10 +170,10 @@ void run_exception_tests(TestContext& ctx)
     verify_throws_both_apis<std::length_error, std::size_t>(
         ctx, {0,max_sz}, "k == SIZE_MAX for non-singleton input", __LINE__);
 
-    const std::size_t max_count_capacity = std::vector<std::size_t>{}.max_size();
-    if (max_count_capacity < max_sz) {
+    const std::size_t max_value_capacity = std::vector<std::size_t>{}.max_size();
+    if (max_value_capacity < max_sz) {
         verify_throws_both_apis<std::length_error, std::size_t>(
-            ctx, {0,max_count_capacity}, "k + 1 exceeds count_store max_size", __LINE__);
+            ctx, {0,max_value_capacity}, "k + 1 exceeds value_store max_size", __LINE__);
     }
 }
 
@@ -262,6 +282,7 @@ void run_exhaustive_small_domain_tests(TestContext& ctx)
 int main()
 {
     TestContext ctx;
+    run_counter_width_tests(ctx);
     run_deterministic_tests(ctx);
     run_exception_tests(ctx);
     run_randomised_tests(ctx);
